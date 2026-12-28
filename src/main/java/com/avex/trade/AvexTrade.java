@@ -764,7 +764,7 @@ public final class AvexTrade extends JavaPlugin implements Listener {
         event.setCancelled(true);
         if (!player.hasPermission("avextrade.admin")) {
             openEditors.remove(player.getUniqueId());
-            Bukkit.getScheduler().runTask(this, player::closeInventory);
+            Bukkit.getScheduler().runTask(this, (Runnable) player::closeInventory);
             tell(player, "no-permission");
             return;
         }
@@ -782,7 +782,7 @@ public final class AvexTrade extends JavaPlugin implements Listener {
                 default -> null;
             };
             if ("close".equals(category)) {
-                Bukkit.getScheduler().runTask(this, player::closeInventory);
+                Bukkit.getScheduler().runTask(this, (Runnable) player::closeInventory);
             } else if (category != null) {
                 Bukkit.getScheduler().runTask(this, () -> openEditorCategory(player, category, 0));
             }
