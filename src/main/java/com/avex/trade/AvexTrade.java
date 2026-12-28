@@ -346,6 +346,7 @@ public final class AvexTrade extends JavaPlugin implements Listener {
     pendingReturns.computeIfAbsent(player.getUniqueId(), k -> new ArrayList<>()).addAll(leftovers.values());
     savePendingReturns();
     player.sendMessage("§eSome trade items are pending and will be returned when you rejoin.");
+        }
     }
 
     private List<ItemStack> cloneItems(List<ItemStack> items) {
