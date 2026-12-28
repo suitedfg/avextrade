@@ -1,5 +1,7 @@
 # AvexTrade configuration
 # Text supports Minecraft legacy color codes using & (example: &aGreen text).
+# Administrators can edit supported settings in-game with /trade editor.
+# Changes are saved to this file automatically. Right-click a setting in the editor to reset it.
 
 trade:
   # How long a request stays active before it expires.
@@ -59,7 +61,7 @@ gui:
 messages:
   prefix: "&8[&bAvexTrade&8] &r"
   no-permission: "&cYou don't have permission to do that."
-  usage: "&eUsage: /trade <player|accept|deny|cancel|reload>"
+  usage: "&eUsage: /trade <player|accept|deny|cancel|reload|editor>"
   reloaded: "&aConfiguration reloaded."
   player-not-online: "&c{player} is not online."
   cannot-trade-self: "&cYou can't trade with yourself."
@@ -84,6 +86,7 @@ messages:
   economy-unavailable: "&cMoney trading is unavailable. Ask an administrator to check Vault and the economy plugin."
   money-input-prompt: "&eEnter the amount to offer in chat. Type &fcancel &eto leave your offer unchanged, or &f0 &eto remove it."
   money-input-cancelled: "&7Money input cancelled. Your existing offer was not changed."
+  money-input-timeout: "&eMoney input timed out. Your existing offer was not changed."
   money-invalid-amount: "&cInvalid amount. Enter a number with up to 2 decimal places."
   money-insufficient: "&cYou don't have enough money to add {amount} to your offer."
   money-offer-set: "&aYour money offer is now {amount}. Both players must accept again."

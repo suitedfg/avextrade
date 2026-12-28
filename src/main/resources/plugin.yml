@@ -1,5 +1,5 @@
 name: AvexTrade
-version: 1.1.0
+version: 1.2.0
 main: com.avex.trade.AvexTrade
 api-version: '26.3'
 author: Avex
@@ -7,13 +7,13 @@ description: Secure item and money trading for Avex SMP
 softdepend: [Vault]
 commands:
   trade:
-    description: Send, accept, deny, cancel, or reload a trade
-    usage: /trade <player|accept|deny|cancel|reload>
+    description: Send, accept, deny, cancel, reload, or edit AvexTrade settings
+    usage: /trade <player|accept|deny|cancel|reload|editor>
     aliases: [tr]
 permissions:
   avextrade.use:
     description: Allows players to use trading
     default: true
   avextrade.admin:
-    description: Allows reloading the AvexTrade configuration
+    description: Allows reloading and editing AvexTrade configuration in-game
     default: op

@@ -26,6 +26,9 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.util.*;
@@ -39,10 +42,13 @@ public final class AvexTrade extends JavaPlugin implements Listener {
     private final Map<UUID, Double> pendingMoneyReturns = new HashMap<>();
     private final Set<UUID> disconnecting = new HashSet<>();
     private final Set<UUID> pendingMoneyInput = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, EditorMenu> openEditors = new HashMap<>();
+    private final Map<UUID, EditorPrompt> pendingEditorInput = new ConcurrentHashMap<>();
 
     private YamlConfiguration returnData;
     private File returnDataFile;
     private Economy economy;
+    private YamlConfiguration defaultConfig;
 
     // Each player owns four columns of the shared 6-row chest. The middle column is controls.
     private static final int[] LEFT_OFFER = offerSlots(true);
@@ -72,6 +78,7 @@ public final class AvexTrade extends JavaPlugin implements Listener {
 
         // Copies the bundled defaults to plugins/AvexTrade/config.yml on first startup.
         saveDefaultConfig();
+        loadBundledDefaults();
         returnDataFile = new File(getDataFolder(), "pending-returns.yml");
         returnData = YamlConfiguration.loadConfiguration(returnDataFile);
         loadPendingReturns();
@@ -94,6 +101,23 @@ public final class AvexTrade extends JavaPlugin implements Listener {
         incoming.clear();
         requestExpiry.clear();
         pendingMoneyInput.clear();
+        pendingEditorInput.clear();
+        openEditors.clear();
+    }
+
+    private void loadBundledDefaults() {
+        try (InputStream input = getResource("config.yml")) {
+            if (input == null) {
+                getLogger().warning("Bundled config.yml was not found; per-setting reset is unavailable.");
+                defaultConfig = new YamlConfiguration();
+                return;
+            }
+            defaultConfig = YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(input, StandardCharsets.UTF_8));
+        } catch (IOException exception) {
+            getLogger().warning("Could not load bundled configuration defaults: " + exception.getMessage());
+            defaultConfig = new YamlConfiguration();
+        }
     }
 
     private void setupEconomy() {
@@ -143,6 +167,25 @@ public final class AvexTrade extends JavaPlugin implements Listener {
             setupEconomy();
             for (Session session : new HashSet<>(sessions.values())) refresh(session);
             sender.sendMessage(message("reloaded"));
+            return true;
+        }
+
+        if (args.length > 0 && (args[0].equalsIgnoreCase("editor")
+                || args[0].equalsIgnoreCase("edit") || args[0].equalsIgnoreCase("config"))) {
+            if (!(sender instanceof Player admin)) {
+                sender.sendMessage("The AvexTrade configuration editor can only be opened in-game.");
+                return true;
+            }
+            if (!admin.hasPermission("avextrade.admin")) {
+                tell(admin, "no-permission");
+                return true;
+            }
+            if (sessions.containsKey(admin.getUniqueId())) {
+                admin.sendMessage(color("&cYou cannot open the configuration editor during an active trade."));
+                return true;
+            }
+            pendingMoneyInput.remove(admin.getUniqueId());
+            openEditorMain(admin);
             return true;
         }
 
@@ -251,6 +294,8 @@ public final class AvexTrade extends JavaPlugin implements Listener {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
         pendingMoneyInput.remove(id);
+        pendingEditorInput.remove(id);
+        openEditors.remove(id);
 
         UUID requester = incoming.remove(id);
         requestExpiry.remove(id);
@@ -314,9 +359,17 @@ public final class AvexTrade extends JavaPlugin implements Listener {
     @EventHandler
     public void onChat(AsyncChatEvent event) {
         Player player = event.getPlayer();
+        String input = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
+
+        EditorPrompt editorPrompt = pendingEditorInput.remove(player.getUniqueId());
+        if (editorPrompt != null) {
+            event.setCancelled(true);
+            Bukkit.getScheduler().runTask(this, () -> handleEditorInput(player, editorPrompt, input));
+            return;
+        }
+
         if (!pendingMoneyInput.remove(player.getUniqueId())) return;
         event.setCancelled(true);
-        String input = PlainTextComponentSerializer.plainText().serialize(event.message()).trim();
         Bukkit.getScheduler().runTask(this, () -> handleMoneyInput(player, input));
     }
 
@@ -398,6 +451,11 @@ public final class AvexTrade extends JavaPlugin implements Listener {
     @EventHandler
     public void onClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
+        EditorMenu editorMenu = openEditors.get(player.getUniqueId());
+        if (editorMenu != null && event.getView().getTopInventory() == editorMenu.inventory) {
+            handleEditorClick(event, player, editorMenu);
+            return;
+        }
         Session session = sessions.get(player.getUniqueId());
         if (session == null || event.getView().getTopInventory() != session.inventory) return;
         if (session.moneySettlementBlocked) {
@@ -482,6 +540,11 @@ public final class AvexTrade extends JavaPlugin implements Listener {
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
+        EditorMenu editorMenu = openEditors.get(player.getUniqueId());
+        if (editorMenu != null && event.getView().getTopInventory() == editorMenu.inventory) {
+            event.setCancelled(true);
+            return;
+        }
         Session session = sessions.get(player.getUniqueId());
         if (session == null || event.getView().getTopInventory() != session.inventory) return;
         boolean isLeft = player.getUniqueId().equals(session.left.getUniqueId());
@@ -506,6 +569,10 @@ public final class AvexTrade extends JavaPlugin implements Listener {
     @EventHandler
     public void onClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) return;
+        EditorMenu editorMenu = openEditors.get(player.getUniqueId());
+        if (editorMenu != null && event.getInventory() == editorMenu.inventory) {
+            openEditors.remove(player.getUniqueId());
+        }
         Session session = sessions.get(player.getUniqueId());
         if (session != null && event.getInventory() == session.inventory && !session.completing) {
             // The inventory may close when the client opens chat for the money prompt.
@@ -523,6 +590,373 @@ public final class AvexTrade extends JavaPlugin implements Listener {
                 }
             });
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // In-game configuration editor. All edits are saved directly to config.yml.
+    // ---------------------------------------------------------------------
+
+    private enum EditorType { TEXT, LORE, MATERIAL, BOOLEAN, INTEGER, DECIMAL }
+
+    private record EditorOption(String path, String label, EditorType type) { }
+
+    private record EditorPrompt(String category, int page, EditorOption option) { }
+
+    private static final class EditorMenu {
+        final String category;
+        final int page;
+        final Inventory inventory;
+
+        EditorMenu(String category, int page, Inventory inventory) {
+            this.category = category;
+            this.page = page;
+            this.inventory = inventory;
+        }
+    }
+
+    private void openEditorMain(Player player) {
+        Inventory inventory = Bukkit.createInventory(null, 27, color("&8AvexTrade &bConfiguration"));
+        inventory.setItem(10, button(Material.WRITABLE_BOOK, "&b&lGUI Text & Titles", List.of(
+                "&7Edit the trade menu title, button names", "&7and item lore.")));
+        inventory.setItem(12, button(Material.BRICKS, "&6&lButton Materials", List.of(
+                "&7Change the icons/materials used", "&7for trade controls.")));
+        inventory.setItem(14, button(Material.OAK_SIGN, "&e&lPlayer Messages", List.of(
+                "&7Edit every message stored under", "&7messages.* in config.yml.")));
+        inventory.setItem(16, button(Material.COMPARATOR, "&a&lLayout & Timing", List.of(
+                "&7Change control slots, divider visibility", "&7and request expiration.")));
+        inventory.setItem(22, button(Material.GOLD_INGOT, "&6&lEconomy Settings", List.of(
+                "&7Configure money trading, amount limits", "&7and currency display.")));
+        inventory.setItem(26, button(Material.BARRIER, "&cClose", List.of("&7Close this editor.")));
+        openEditorInventory(player, new EditorMenu("main", 0, inventory));
+    }
+
+    private void openEditorCategory(Player player, String category, int page) {
+        List<EditorOption> options = editorOptions(category);
+        int pages = Math.max(1, (options.size() + 44) / 45);
+        int safePage = Math.max(0, Math.min(page, pages - 1));
+        String title = "&8Editor: &b" + editorCategoryName(category) + " &7(" + (safePage + 1) + "/" + pages + ")";
+        Inventory inventory = Bukkit.createInventory(null, 54, color(title));
+
+        for (int slot = 0; slot < 45; slot++) {
+            int index = safePage * 45 + slot;
+            if (index >= options.size()) {
+                inventory.setItem(slot, button(Material.GRAY_STAINED_GLASS_PANE, "&8 ", List.of()));
+                continue;
+            }
+            EditorOption option = options.get(index);
+            Material icon = editorIcon(option);
+            String current = editorValue(option.path());
+            if (current.length() > 90) current = current.substring(0, 87) + "...";
+            inventory.setItem(slot, button(icon, "&b" + option.label(), List.of(
+                    "&8" + option.path(),
+                    "&7Current: &f" + current,
+                    "",
+                    "&eLeft-click: edit",
+                    "&6Right-click: reset to default")));
+        }
+
+        inventory.setItem(45, button(Material.ARROW, "&ePrevious Page", List.of("&7Go to the previous page.")));
+        inventory.setItem(49, button(Material.BARRIER, "&cMain Menu", List.of("&7Return to editor categories.")));
+        inventory.setItem(51, button(Material.BOOK, "&aSaved Automatically", List.of("&7Every successful change is saved", "&7to plugins/AvexTrade/config.yml.")));
+        inventory.setItem(53, button(Material.ARROW, "&eNext Page", List.of("&7Go to the next page.")));
+        openEditorInventory(player, new EditorMenu(category, safePage, inventory));
+    }
+
+    private void openEditorInventory(Player player, EditorMenu menu) {
+        // Open first: the close event for the previous editor inventory must not remove this new state.
+        player.openInventory(menu.inventory);
+        openEditors.put(player.getUniqueId(), menu);
+    }
+
+    private String editorCategoryName(String category) {
+        return switch (category) {
+            case "gui-text" -> "GUI Text";
+            case "materials" -> "Materials";
+            case "messages" -> "Messages";
+            case "layout" -> "Layout & Timing";
+            case "economy" -> "Economy";
+            default -> "Configuration";
+        };
+    }
+
+    private List<EditorOption> editorOptions(String category) {
+        List<EditorOption> options = new ArrayList<>();
+        switch (category) {
+            case "gui-text" -> {
+                options.add(new EditorOption("gui.title", "Trade Menu Title", EditorType.TEXT));
+                options.add(new EditorOption("gui.divider.name", "Divider Name", EditorType.TEXT));
+                options.add(new EditorOption("gui.cancel.name", "Cancel Button Name", EditorType.TEXT));
+                options.add(new EditorOption("gui.cancel.lore", "Cancel Button Lore", EditorType.LORE));
+                options.add(new EditorOption("gui.accept.waiting-name", "Waiting Button Name", EditorType.TEXT));
+                options.add(new EditorOption("gui.accept.accepted-name", "Accepted Button Name", EditorType.TEXT));
+                options.add(new EditorOption("gui.accept.lore", "Accept Button Lore", EditorType.LORE));
+                options.add(new EditorOption("gui.money.name", "Money Button Name", EditorType.TEXT));
+                options.add(new EditorOption("gui.money.lore", "Money Button Lore", EditorType.LORE));
+                options.add(new EditorOption("gui.money.unavailable-name", "Money Unavailable Name", EditorType.TEXT));
+                options.add(new EditorOption("gui.money.unavailable-lore", "Money Unavailable Lore", EditorType.LORE));
+            }
+            case "materials" -> {
+                options.add(new EditorOption("gui.divider.material", "Divider Material", EditorType.MATERIAL));
+                options.add(new EditorOption("gui.cancel.material", "Cancel Button Material", EditorType.MATERIAL));
+                options.add(new EditorOption("gui.accept.waiting-material", "Waiting Button Material", EditorType.MATERIAL));
+                options.add(new EditorOption("gui.accept.accepted-material", "Accepted Button Material", EditorType.MATERIAL));
+                options.add(new EditorOption("gui.money.material", "Money Button Material", EditorType.MATERIAL));
+                options.add(new EditorOption("gui.money.unavailable-material", "Money Unavailable Material", EditorType.MATERIAL));
+            }
+            case "messages" -> {
+                if (getConfig().isConfigurationSection("messages")) {
+                    List<String> keys = new ArrayList<>(Objects.requireNonNull(
+                            getConfig().getConfigurationSection("messages")).getKeys(false));
+                    Collections.sort(keys);
+                    for (String key : keys) {
+                        String path = "messages." + key;
+                        if (getConfig().isString(path)) {
+                            options.add(new EditorOption(path, "Message: " + key, EditorType.TEXT));
+                        }
+                    }
+                }
+            }
+            case "layout" -> {
+                options.add(new EditorOption("gui.divider.enabled", "Show Center Divider", EditorType.BOOLEAN));
+                options.add(new EditorOption("gui.cancel.slot", "Cancel Button Slot", EditorType.INTEGER));
+                options.add(new EditorOption("gui.accept.left-slot", "Left Accept Button Slot", EditorType.INTEGER));
+                options.add(new EditorOption("gui.accept.right-slot", "Right Accept Button Slot", EditorType.INTEGER));
+                options.add(new EditorOption("gui.money.left-slot", "Left Money Button Slot", EditorType.INTEGER));
+                options.add(new EditorOption("gui.money.right-slot", "Right Money Button Slot", EditorType.INTEGER));
+                options.add(new EditorOption("trade.request-expiration-seconds", "Request Expiration (seconds)", EditorType.INTEGER));
+            }
+            case "economy" -> {
+                options.add(new EditorOption("money.enabled", "Enable Money Trading", EditorType.BOOLEAN));
+                options.add(new EditorOption("money.maximum-offer", "Maximum Money Offer", EditorType.DECIMAL));
+                options.add(new EditorOption("money.display-format", "Currency Display Format", EditorType.TEXT));
+            }
+        }
+        return options;
+    }
+
+    private Material editorIcon(EditorOption option) {
+        if (option.type() == EditorType.MATERIAL) {
+            Material configured = Material.matchMaterial(getConfig().getString(option.path(), ""));
+            if (configured != null && configured.isItem()) return configured;
+        }
+        return switch (option.type()) {
+            case BOOLEAN -> getConfig().getBoolean(option.path()) ? Material.LIME_DYE : Material.GRAY_DYE;
+            case LORE -> Material.BOOK;
+            case INTEGER -> Material.CLOCK;
+            case DECIMAL -> Material.GOLD_NUGGET;
+            case MATERIAL -> Material.BRICKS;
+            case TEXT -> Material.PAPER;
+        };
+    }
+
+    private String editorValue(String path) {
+        Object value = getConfig().get(path);
+        if (value == null) return "<unset>";
+        if (value instanceof List<?> list) {
+            List<String> strings = new ArrayList<>();
+            for (Object line : list) strings.add(String.valueOf(line));
+            return String.join(" | ", strings);
+        }
+        return String.valueOf(value);
+    }
+
+    private void handleEditorClick(InventoryClickEvent event, Player player, EditorMenu menu) {
+        event.setCancelled(true);
+        if (!player.hasPermission("avextrade.admin")) {
+            openEditors.remove(player.getUniqueId());
+            Bukkit.getScheduler().runTask(this, player::closeInventory);
+            tell(player, "no-permission");
+            return;
+        }
+        int slot = event.getRawSlot();
+        if (slot < 0 || slot >= menu.inventory.getSize()) return;
+
+        if (menu.category.equals("main")) {
+            String category = switch (slot) {
+                case 10 -> "gui-text";
+                case 12 -> "materials";
+                case 14 -> "messages";
+                case 16 -> "layout";
+                case 22 -> "economy";
+                case 26 -> "close";
+                default -> null;
+            };
+            if ("close".equals(category)) {
+                Bukkit.getScheduler().runTask(this, player::closeInventory);
+            } else if (category != null) {
+                Bukkit.getScheduler().runTask(this, () -> openEditorCategory(player, category, 0));
+            }
+            return;
+        }
+
+        if (slot == 45) {
+            Bukkit.getScheduler().runTask(this, () -> openEditorCategory(player, menu.category, menu.page - 1));
+            return;
+        }
+        if (slot == 49) {
+            Bukkit.getScheduler().runTask(this, () -> openEditorMain(player));
+            return;
+        }
+        if (slot == 53) {
+            Bukkit.getScheduler().runTask(this, () -> openEditorCategory(player, menu.category, menu.page + 1));
+            return;
+        }
+        if (slot >= 45) return;
+
+        List<EditorOption> options = editorOptions(menu.category);
+        int optionIndex = menu.page * 45 + slot;
+        if (optionIndex < 0 || optionIndex >= options.size()) return;
+        EditorOption option = options.get(optionIndex);
+
+        if (event.getClick().isRightClick()) {
+            Bukkit.getScheduler().runTask(this, () -> resetEditorOption(player, menu.category, menu.page, option));
+        } else if (option.type() == EditorType.BOOLEAN) {
+            Bukkit.getScheduler().runTask(this, () -> {
+                boolean newValue = !getConfig().getBoolean(option.path());
+                if (option.path().equals("money.enabled") && !newValue && hasActiveMoneyOffers()) {
+                    player.sendMessage(color("&cYou cannot disable money trading while a trade has money escrowed. Let that trade finish or cancel first."));
+                    openEditorCategory(player, menu.category, menu.page);
+                    return;
+                }
+                getConfig().set(option.path(), newValue);
+                saveConfig();
+                afterEditorChange(option.path());
+                player.sendMessage(color("&aSaved &f" + option.path() + " &ato config.yml."));
+                openEditorCategory(player, menu.category, menu.page);
+            });
+        } else {
+            Bukkit.getScheduler().runTask(this, () -> beginEditorPrompt(player, menu.category, menu.page, option));
+        }
+    }
+
+    private void beginEditorPrompt(Player player, String category, int page, EditorOption option) {
+        UUID playerId = player.getUniqueId();
+        EditorPrompt prompt = new EditorPrompt(category, page, option);
+        pendingEditorInput.put(playerId, prompt);
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (!player.isOnline() || !pendingEditorInput.containsKey(playerId)) return;
+            player.closeInventory();
+            player.sendMessage(color("&8[&bAvexTrade Editor&8] &eEditing: &f" + option.label()));
+            player.sendMessage(color("&7Config path: &f" + option.path()));
+            switch (option.type()) {
+                case MATERIAL -> player.sendMessage(color("&7Enter a Bukkit material name (e.g. &fSUNFLOWER&7), or type &fhand &7to use the item in your main hand."));
+                case LORE -> player.sendMessage(color("&7Enter lore lines separated by &f|&7. Use &fcancel &7to go back."));
+                case TEXT -> player.sendMessage(color("&7Enter the new text. Use &f& &7for color codes and {placeholders} where supported. Type &fcancel &7to go back."));
+                case INTEGER -> player.sendMessage(color("&7Enter a whole number. Type &fcancel &7to go back."));
+                case DECIMAL -> player.sendMessage(color("&7Enter a number. Type &fcancel &7to go back."));
+                case BOOLEAN -> { }
+            }
+            player.sendMessage(color("&8Current value: &7" + editorValue(option.path())));
+        });
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (pendingEditorInput.remove(playerId, prompt) && player.isOnline()) {
+                player.sendMessage(color("&eConfiguration input timed out. No change was made."));
+                openEditorCategory(player, category, page);
+            }
+        }, 20L * 60L);
+    }
+
+    private void handleEditorInput(Player player, EditorPrompt prompt, String input) {
+        if (!player.isOnline()) return;
+        if (!player.hasPermission("avextrade.admin")) {
+            tell(player, "no-permission");
+            return;
+        }
+        if (input.equalsIgnoreCase("cancel")) {
+            player.sendMessage(color("&7No changes made."));
+            openEditorCategory(player, prompt.category(), prompt.page());
+            return;
+        }
+        if (input.length() > 512) {
+            player.sendMessage(color("&cThat value is too long (maximum 512 characters)."));
+            openEditorCategory(player, prompt.category(), prompt.page());
+            return;
+        }
+
+        String path = prompt.option().path();
+        try {
+            switch (prompt.option().type()) {
+                case TEXT -> getConfig().set(path, input);
+                case LORE -> {
+                    String[] split = input.split("\\s*\\|\\s*", -1);
+                    if (split.length > 20) throw new IllegalArgumentException("Lore can contain at most 20 lines.");
+                    List<String> lines = new ArrayList<>();
+                    for (String line : split) lines.add(line.trim());
+                    getConfig().set(path, lines);
+                }
+                case MATERIAL -> {
+                    Material selected;
+                    if (input.equalsIgnoreCase("hand")) selected = player.getInventory().getItemInMainHand().getType();
+                    else selected = Material.matchMaterial(input);
+                    if (selected == null || selected == Material.AIR || !selected.isItem()) {
+                        throw new IllegalArgumentException("Unknown or unusable item material. Enter a valid material name or hold an item and type hand.");
+                    }
+                    getConfig().set(path, selected.name());
+                }
+                case INTEGER -> {
+                    int value = Integer.parseInt(input);
+                    if (path.endsWith(".slot") || path.endsWith("-slot")) {
+                        validateEditorSlot(path, value);
+                    } else if (path.equals("trade.request-expiration-seconds") && (value < 5 || value > 3600)) {
+                        throw new IllegalArgumentException("Request expiration must be between 5 and 3600 seconds.");
+                    }
+                    getConfig().set(path, value);
+                }
+                case DECIMAL -> {
+                    double value = Double.parseDouble(input);
+                    if (!Double.isFinite(value) || value < 0) throw new IllegalArgumentException("Enter a valid non-negative number.");
+                    getConfig().set(path, value);
+                }
+                case BOOLEAN -> throw new IllegalArgumentException("Use the menu to toggle this setting.");
+            }
+            saveConfig();
+            afterEditorChange(path);
+            player.sendMessage(color("&aSaved &f" + path + " &ato plugins/AvexTrade/config.yml."));
+        } catch (NumberFormatException exception) {
+            player.sendMessage(color("&cInvalid number. No changes were saved."));
+        } catch (IllegalArgumentException exception) {
+            player.sendMessage(color("&c" + exception.getMessage()));
+        }
+        openEditorCategory(player, prompt.category(), prompt.page());
+    }
+
+    private void validateEditorSlot(String path, int value) {
+        if (value < 0 || value >= 54 || value % 9 != 4) {
+            throw new IllegalArgumentException("Control slots must be 0-53 and in the center column (slot % 9 = 4). Example: 4, 13, 22, 31, 40, 49.");
+        }
+        String[] paths = { "gui.cancel.slot", "gui.accept.left-slot", "gui.accept.right-slot",
+                "gui.money.left-slot", "gui.money.right-slot" };
+        for (String other : paths) {
+            if (!other.equals(path) && getConfig().getInt(other, defaultSlot(other)) == value) {
+                throw new IllegalArgumentException("That slot is already being used by " + other + ". Choose another center-column slot.");
+            }
+        }
+    }
+
+    private void resetEditorOption(Player player, String category, int page, EditorOption option) {
+        if (defaultConfig == null || !defaultConfig.contains(option.path())) {
+            player.sendMessage(color("&cThere is no bundled default for this setting."));
+            openEditorCategory(player, category, page);
+            return;
+        }
+        getConfig().set(option.path(), defaultConfig.get(option.path()));
+        saveConfig();
+        afterEditorChange(option.path());
+        player.sendMessage(color("&aReset &f" + option.path() + " &ato its default value."));
+        openEditorCategory(player, category, page);
+    }
+
+    private boolean hasActiveMoneyOffers() {
+        Set<Session> uniqueSessions = new HashSet<>(sessions.values());
+        for (Session session : uniqueSessions) {
+            if (session.leftMoney > 0 || session.rightMoney > 0) return true;
+        }
+        return false;
+    }
+
+    private void afterEditorChange(String path) {
+        if (path.equals("money.enabled")) setupEconomy();
+        for (Session session : new HashSet<>(sessions.values())) refresh(session);
     }
 
     private void completeTrade(Session session) {

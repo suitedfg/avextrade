@@ -1,43 +1,45 @@
-# AvexTrade 1.1.0
+# AvexTrade 1.2.0
 
-Paper 26.3 / Java 25 trading plugin for Avex SMP.
+Paper 26.3 / Java 25 trading plugin, developed and tested on Avex SMP.
 
-## What's new in 1.1.0
-- Creates `plugins/AvexTrade/config.yml` automatically the first time it starts.
-- Configurable GUI title, button text, colors, lore, materials, and control slots.
-- Adds a sunflower money-offer button for each player.
-- Clicking a sunflower asks the player to type an amount in chat. Type `cancel` to leave the current amount unchanged, or `0` to remove the money offer.
-- Money offers use Vault and a registered economy provider.
-- Money is withdrawn when offered, refunded when the trade is cancelled, and paid to the other player only after both accept.
-- Failed refunds are recorded in `pending-returns.yml` for retry.
-- `/trade reload` reloads text and GUI settings (requires `avextrade.admin`).
+## What's new in 1.2.0
+- Adds `/trade editor` (also `/trade edit` and `/trade config`) for administrators with `avextrade.admin`.
+- In-game editor categories for GUI text/titles, button materials, player messages, layout/timing, and economy settings.
+- Left-click a setting to edit it; right-click to reset that setting to the bundled default.
+- Text and numeric settings are entered in private chat; editor input is not broadcast to other players.
+- Material settings accept a Bukkit material name (for example `SUNFLOWER`) or `hand` to use the item held in the admin's main hand.
+- Lore lines are separated with `|` in chat.
+- Every successful change is immediately saved to `plugins/AvexTrade/config.yml`.
+- `/trade reload` remains available to reload external edits made in the config file.
+
+## Editable settings
+- Trade inventory title, divider display/name/material.
+- Cancel, accept, and money button names, lore, materials, and control slots.
+- Every scalar player message under `messages.*`.
+- Trade request expiration.
+- Money trading enabled flag, maximum offer, currency display format, and all money button appearance settings.
+
+The trade GUI's center-column controls must remain in slots 4, 13, 22, 31, 40, or 49. The editor validates slot entries and rejects duplicates.
+
+## Commands
+- `/trade <player>` — send a request
+- `/trade accept` / `/trade deny` — handle a request
+- `/trade cancel` — cancel a trade
+- `/trade reload` — reload config (admin)
+- `/trade editor` — open the in-game config editor (admin)
 
 ## Requirements
-- Paper 26.3
-- Java 25
-- Vault plus a Vault-compatible economy plugin for money trading. Without an economy provider, item trading still works, but money buttons are disabled.
+- Paper 26.3, Java 25
+- Vault and a Vault-compatible economy provider for money trading
 
 ## Build
-The included GitHub Actions workflow builds using Java 25 and Gradle. The JAR is written to `build/libs/AvexTrade-1.1.0.jar` and uploaded as the `AvexTrade-JAR` artifact.
+Use the included GitHub Actions workflow. It builds with Java 25 and Gradle 9.9.4. The JAR is emitted as `build/libs/AvexTrade-1.2.0.jar` and uploaded as the `AvexTrade-JAR` artifact.
 
-## Update the GitHub project
-1. Extract this ZIP.
-2. Copy the contents of the `AvexTrade` folder into the root of your existing GitHub repository, replacing the older project files.
-3. Commit and push the changes.
-4. Open the repository's **Actions** tab and open the latest **Build plugin** run.
-5. When it succeeds, download the `AvexTrade-JAR` artifact.
-
-## Install on Bisect
-1. Make sure Vault and your economy plugin are installed and enabled if you want money trading.
-2. Replace the old AvexTrade JAR in the server's `plugins` folder with `AvexTrade-1.1.0.jar`.
+## Install
+1. Back up the current `plugins/AvexTrade/config.yml` and `pending-returns.yml`.
+2. Replace the existing AvexTrade JAR with `AvexTrade-1.2.0.jar`.
 3. Restart the server.
-4. AvexTrade will create `plugins/AvexTrade/config.yml` automatically.
-5. Edit `config.yml`, then run `/trade reload` (or restart the server).
+4. Grant admins `avextrade.admin` (default: OP).
+5. Use `/trade editor` in-game.
 
-Only upload the compiled `.jar` to the server's `plugins` folder. Do not upload the source ZIP.
-
-## Configuration notes
-- Use `&` color codes in menu text, for example `&e&lAdd Money`.
-- The money display uses `{amount}` as a placeholder, for example `display-format: "${amount}"`.
-- The five control slots must remain in the center column of the 54-slot inventory: slots where `slot % 9 == 4`.
-- Money trading uses the primary Vault economy. A separate custom currency needs a separate economy integration.
+Only upload the compiled JAR to the server's `plugins` folder, not this source ZIP.
