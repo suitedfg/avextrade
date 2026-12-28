@@ -84,7 +84,7 @@ messages:
   trade-completed: "&aTrade completed successfully!"
   inventory-full: "&cTrade cannot complete: one or both inventories need more space."
   economy-unavailable: "&cMoney trading is unavailable. Ask an administrator to check Vault and the economy plugin."
-  money-input-prompt: "&eEnter the amount to offer in chat. Type &fcancel &eto leave your offer unchanged, or &f0 &eto remove it."
+  money-input-prompt: "&eYour trade menu will close briefly. Press &fT &eand enter the amount to offer. The menu will reopen automatically. Type &fcancel &eto leave your offer unchanged, or &f0 &eto remove it."
   money-input-cancelled: "&7Money input cancelled. Your existing offer was not changed."
   money-input-timeout: "&eMoney input timed out. Your existing offer was not changed."
   money-invalid-amount: "&cInvalid amount. Enter a number with up to 2 decimal places."
