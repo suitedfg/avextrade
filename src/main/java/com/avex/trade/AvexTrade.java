@@ -512,8 +512,18 @@ public final class AvexTrade extends JavaPlugin implements Listener {
                 return;
             }
             tell(player, "money-input-prompt");
-            // The client may close the inventory while opening chat. onClose() treats
-            // that as a temporary prompt state, not as a trade cancellation.
+            // Close the trade GUI on the next tick so the player can clearly see the
+            // chat prompt. The pendingMoneyInput flag is set before closing, so
+            // onClose() knows this is temporary and must not cancel the trade.
+            // The exact Session and offered items remain in memory while chat is open.
+            Bukkit.getScheduler().runTask(this, (Runnable) () -> {
+                if (pendingMoneyInput.contains(playerId)
+                        && sessions.get(playerId) == session
+                        && player.isOnline()
+                        && player.getOpenInventory().getTopInventory() == session.inventory) {
+                    player.closeInventory();
+                }
+            });
             Bukkit.getScheduler().runTaskLater(this, () -> {
                 if (pendingMoneyInput.remove(playerId)
                         && sessions.get(playerId) == session && player.isOnline()) {
