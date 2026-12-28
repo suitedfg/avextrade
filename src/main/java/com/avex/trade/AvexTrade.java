@@ -335,14 +335,18 @@ public final class AvexTrade extends JavaPlugin implements Listener {
     private boolean canFit(Player player, List<ItemStack> items) {
         Inventory simulation = Bukkit.createInventory(null, 36);
         simulation.setContents(player.getInventory().getStorageContents());
-        Map<Integer, ItemStack> leftovers = simulation.addItem(cloneItems(items));
+        Map<Integer, ItemStack> leftovers = simulation.addItem(cloneItems(items).toArray(new ItemStack[0]));
         return leftovers.isEmpty();
     }
 
     private void give(Player player, List<ItemStack> items) {
-        Map<Integer, ItemStack> leftovers = player.getInventory().addItem(cloneItems(items));
+        Map<Integer, ItemStack> leftovers = player.getInventory().addItem(cloneItems(items).toArray(new ItemStack[0]));
         // This should not occur because capacity was checked immediately before the exchange.
-        for (ItemStack item : leftovers.values()) player.getWorld().dropItemNaturally(player.getLocation(), item);
+        if (!leftovers.isEmpty()) {
+    pendingReturns.computeIfAbsent(player.getUniqueId(), k -> new ArrayList<>()).addAll(leftovers.values());
+    savePendingReturns();
+    player.sendMessage("§eSome trade items are pending and will be returned when you rejoin.");
+
     }
 
     private List<ItemStack> cloneItems(List<ItemStack> items) {
