@@ -323,28 +323,43 @@ public final class AvexTrade extends JavaPlugin implements Listener {
     private void handleMoneyInput(Player player, String input) {
         Session session = sessions.get(player.getUniqueId());
         if (session == null) return;
-        if (input.equalsIgnoreCase("cancel")) {
-            tell(player, "money-input-cancelled");
-            return;
-        }
-        if (!input.matches("[0-9]+(?:\\.[0-9]{1,2})?")) {
-            tell(player, "money-invalid-amount");
-            return;
-        }
-        BigDecimal parsed;
         try {
-            parsed = new BigDecimal(input);
-        } catch (NumberFormatException exception) {
-            tell(player, "money-invalid-amount");
-            return;
+            if (input.equalsIgnoreCase("cancel")) {
+                tell(player, "money-input-cancelled");
+                return;
+            }
+            if (!input.matches("[0-9]+(?:\\.[0-9]{1,2})?")) {
+                tell(player, "money-invalid-amount");
+                return;
+            }
+            BigDecimal parsed;
+            try {
+                parsed = new BigDecimal(input);
+            } catch (NumberFormatException exception) {
+                tell(player, "money-invalid-amount");
+                return;
+            }
+            double amount = parsed.doubleValue();
+            double maximum = getConfig().getDouble("money.maximum-offer", 1000000000.0);
+            if (!Double.isFinite(amount) || amount < 0 || amount > maximum) {
+                tell(player, "money-invalid-amount");
+                return;
+            }
+            setMoneyOffer(session, player, amount);
+        } finally {
+            // A money prompt may close the inventory on some clients. Reopen it after
+            // processing chat, unless it is already open or the trade has ended.
+            reopenTradeAfterMoneyInput(player, session);
         }
-        double amount = parsed.doubleValue();
-        double maximum = getConfig().getDouble("money.maximum-offer", 1000000000.0);
-        if (!Double.isFinite(amount) || amount < 0 || amount > maximum) {
-            tell(player, "money-invalid-amount");
-            return;
+    }
+
+    private void reopenTradeAfterMoneyInput(Player player, Session session) {
+        if (!player.isOnline() || session.completing
+                || sessions.get(player.getUniqueId()) != session) return;
+        if (player.getOpenInventory().getTopInventory() != session.inventory) {
+            refresh(session);
+            player.openInventory(session.inventory);
         }
-        setMoneyOffer(session, player, amount);
     }
 
     private void setMoneyOffer(Session session, Player player, double newAmount) {
@@ -429,8 +444,18 @@ public final class AvexTrade extends JavaPlugin implements Listener {
                 if (economy == null || !getConfig().getBoolean("money.enabled", true)) {
                     tell(player, "economy-unavailable");
                 } else {
-                    pendingMoneyInput.add(player.getUniqueId());
+                    UUID playerId = player.getUniqueId();
+                    pendingMoneyInput.add(playerId);
                     tell(player, "money-input-prompt");
+                    // If the player closes chat without submitting an amount, end the
+                    // prompt cleanly and restore the trade GUI after 60 seconds.
+                    Bukkit.getScheduler().runTaskLater(this, () -> {
+                        if (pendingMoneyInput.remove(playerId)
+                                && sessions.get(playerId) == session && player.isOnline()) {
+                            tell(player, "money-input-timeout");
+                            reopenTradeAfterMoneyInput(player, session);
+                        }
+                    }, 20L * 60L);
                 }
             }
             return;
@@ -483,7 +508,9 @@ public final class AvexTrade extends JavaPlugin implements Listener {
         if (!(event.getPlayer() instanceof Player player)) return;
         Session session = sessions.get(player.getUniqueId());
         if (session != null && event.getInventory() == session.inventory && !session.completing) {
-            pendingMoneyInput.remove(player.getUniqueId());
+            // The inventory may close when the client opens chat for the money prompt.
+            // That is a temporary input state, not a player cancelling the trade.
+            if (pendingMoneyInput.contains(player.getUniqueId())) return;
             Bukkit.getScheduler().runTask(this, () -> {
                 if (sessions.get(player.getUniqueId()) == session
                         && !player.getOpenInventory().getTopInventory().equals(session.inventory)) {
