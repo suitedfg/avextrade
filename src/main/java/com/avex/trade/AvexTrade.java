@@ -498,24 +498,29 @@ public final class AvexTrade extends JavaPlugin implements Listener {
         int moneyRight = slot("gui.money.right-slot", 40);
         if (raw == moneyLeft || raw == moneyRight) {
             event.setCancelled(true);
-            if ((isLeft && raw == moneyLeft) || (!isLeft && raw == moneyRight)) {
-                if (economy == null || !getConfig().getBoolean("money.enabled", true)) {
-                    tell(player, "economy-unavailable");
-                } else {
-                    UUID playerId = player.getUniqueId();
-                    pendingMoneyInput.add(playerId);
-                    tell(player, "money-input-prompt");
-                    // If the player closes chat without submitting an amount, end the
-                    // prompt cleanly and restore the trade GUI after 60 seconds.
-                    Bukkit.getScheduler().runTaskLater(this, () -> {
-                        if (pendingMoneyInput.remove(playerId)
-                                && sessions.get(playerId) == session && player.isOnline()) {
-                            tell(player, "money-input-timeout");
-                            reopenTradeAfterMoneyInput(player, session);
-                        }
-                    }, 20L * 60L);
-                }
+            // Both players see the same shared inventory. Either sunflower opens the
+            // clicking player's own money prompt; setMoneyOffer() always escrows from
+            // the clicking player, never from the other trader.
+            if (economy == null || !getConfig().getBoolean("money.enabled", true)) {
+                tell(player, "economy-unavailable");
+                return;
             }
+
+            UUID playerId = player.getUniqueId();
+            if (!pendingMoneyInput.add(playerId)) {
+                tell(player, "money-input-prompt");
+                return;
+            }
+            tell(player, "money-input-prompt");
+            // The client may close the inventory while opening chat. onClose() treats
+            // that as a temporary prompt state, not as a trade cancellation.
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (pendingMoneyInput.remove(playerId)
+                        && sessions.get(playerId) == session && player.isOnline()) {
+                    tell(player, "money-input-timeout");
+                    reopenTradeAfterMoneyInput(player, session);
+                }
+            }, 20L * 60L);
             return;
         }
 
