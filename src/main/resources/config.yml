@@ -1,0 +1,97 @@
+# AvexTrade configuration
+# Text supports Minecraft legacy color codes using & (example: &aGreen text).
+
+trade:
+  # How long a request stays active before it expires.
+  request-expiration-seconds: 30
+
+money:
+  # Requires Vault and a Vault-compatible economy plugin (for example, EssentialsX Economy).
+  enabled: true
+  # Maximum money one player can offer in one trade.
+  maximum-offer: 1000000000.0
+  # {amount} is replaced with the formatted amount.
+  display-format: "${amount}"
+
+gui:
+  # {player} is the player who sent the request; {target} is the other player.
+  title: "&8Trade: &f{player} &8↔ &f{target}"
+
+  divider:
+    enabled: true
+    material: GRAY_STAINED_GLASS_PANE
+    name: " "
+
+  cancel:
+    slot: 4
+    material: BARRIER
+    name: "&c&lCancel Trade"
+    lore:
+      - "&7Click to cancel this trade."
+
+  accept:
+    left-slot: 22
+    right-slot: 31
+    waiting-material: RED_CONCRETE
+    accepted-material: LIME_CONCRETE
+    waiting-name: "&c&l{player}: Not Accepted"
+    accepted-name: "&a&l{player}: Accepted"
+    lore:
+      - "&7Both players must accept."
+      - "&eChanging an offer resets acceptance."
+
+  money:
+    # Center-column buttons. Left button belongs to the player on the left, right to the player on the right.
+    left-slot: 13
+    right-slot: 40
+    material: SUNFLOWER
+    unavailable-material: GRAY_DYE
+    name: "&e&lAdd Money"
+    lore:
+      - "&7Click to add money to your offer."
+      - "&7Current offer: &a{amount}"
+      - "&8Enter the amount in chat."
+      - "&8Enter 0 to remove your money offer."
+    unavailable-name: "&7Money Trading Unavailable"
+    unavailable-lore:
+      - "&cVault or an economy provider was not found."
+
+messages:
+  prefix: "&8[&bAvexTrade&8] &r"
+  no-permission: "&cYou don't have permission to do that."
+  usage: "&eUsage: /trade <player|accept|deny|cancel|reload>"
+  reloaded: "&aConfiguration reloaded."
+  player-not-online: "&c{player} is not online."
+  cannot-trade-self: "&cYou can't trade with yourself."
+  already-busy: "&cYou or that player already has a pending request or active trade."
+  request-sent: "&aTrade request sent to &f{player}&a."
+  request-received: "&e{player} &awants to trade with you. Type &f/trade accept &aor &f/trade deny&a. Expires in {seconds} seconds."
+  request-expired: "&cYour trade request to {player} expired."
+  request-expired-target: "&cThe trade request from {player} expired."
+  no-pending-request: "&cYou don't have a valid pending trade request."
+  request-invalid: "&cThat trade request is no longer valid."
+  request-denied: "&cTrade request denied."
+  request-denied-by-player: "&c{player} denied your trade request."
+  request-cancelled-left: "&cTrade request cancelled because {player} left."
+  trade-started: "&aTrade started with {player}."
+  not-in-trade: "&cYou aren't in a trade."
+  trade-cancelled: "&cTrade cancelled."
+  trade-cancelled-disconnect: "&cTrade cancelled because a player disconnected."
+  trade-closed: "&cTrade cancelled because a player closed the trade."
+  server-shutdown: "&cTrade cancelled because the server is shutting down."
+  trade-completed: "&aTrade completed successfully!"
+  inventory-full: "&cTrade cannot complete: one or both inventories need more space."
+  economy-unavailable: "&cMoney trading is unavailable. Ask an administrator to check Vault and the economy plugin."
+  money-input-prompt: "&eEnter the amount to offer in chat. Type &fcancel &eto leave your offer unchanged, or &f0 &eto remove it."
+  money-input-cancelled: "&7Money input cancelled. Your existing offer was not changed."
+  money-invalid-amount: "&cInvalid amount. Enter a number with up to 2 decimal places."
+  money-insufficient: "&cYou don't have enough money to add {amount} to your offer."
+  money-offer-set: "&aYour money offer is now {amount}. Both players must accept again."
+  money-offer-removed: "&aYour money offer was removed. Both players must accept again."
+  money-transaction-failed: "&cThe economy provider couldn't complete the money transfer. No item exchange was completed."
+  money-refund-failed: "&cYour money refund failed. Please contact an administrator."
+  money-critical-review: "&cA money transfer needs administrator review. Do not close or leave this trade; contact staff."
+  items-waiting-space: "&eSome returned items are waiting for inventory space and will be retried when you rejoin."
+  items-returned: "&aReturned items from your interrupted trade."
+  money-refund-pending: "&eYour money refund is pending and will be retried when you rejoin."
+  money-refund-returned: "&aReturned {amount} from your interrupted trade."

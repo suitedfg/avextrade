@@ -3,16 +3,17 @@ plugins {
 }
 
 group = "com.avex"
-version = "1.0.0"
+version = "1.1.0"
 
 repositories {
-    maven("https://repo.papermc.io/repository/maven-public/") {
-        name = "papermc"
-    }
+    mavenCentral()
+    maven("https://repo.papermc.io/repository/maven-public/")
+    maven("https://jitpack.io")
 }
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:26.3.build.+")
+    compileOnly("com.github.milkbowl:VaultAPI:1.7.1")
 }
 
 java {
